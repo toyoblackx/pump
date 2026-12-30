@@ -8,15 +8,18 @@
 <style>
 *{box-sizing:border-box}body{margin:0 auto;max-width:780px;background:#f5f8fa;color:#19374a;font:15px system-ui;padding:24px 10px}h1{font-size:21px;margin:0}header,form{display:flex;align-items:center;justify-content:space-between;gap:8px}form{margin:20px 0 16px}button,input{font:inherit;cursor:pointer}button{color:inherit;background:none;border:0;padding:0}form input,form button{border-radius:9px;padding:13px;font-size:16px}form input{min-width:0;flex:1;border:1px solid #ccd8df}form button{background:#00786c;color:white;font-weight:bold}table{width:100%;table-layout:fixed;border-spacing:0;background:white;border-radius:10px;overflow:hidden;box-shadow:0 1px 6px #18374812}th{background:#19374a;color:white;font-size:13px;height:50px}th:first-child{width:27%}th:nth-child(5){width:19%}td{text-align:center;height:56px;border-bottom:1px solid #dce5ea;border-right:1px solid #e7edf0;padding:0}td button{font-weight:bold;overflow-wrap:anywhere;width:100%;padding:10px 2px;font-size:14px}label{display:grid;place-items:center;height:100%;position:relative;cursor:pointer}input[type=checkbox]{width:24px;height:24px;accent-color:#008475;margin:0}input[type=date]{position:absolute;inset:0;width:100%;height:100%;opacity:0;border:0}input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%}label:focus-within{outline:2px solid teal;outline-offset:-3px}.done{background:#edf4f2;color:#52756f}p,header span{font-size:13px;color:#59717f}p{text-align:center}dialog{border:0;border-radius:12px;color:inherit;width: min(95%,390px)}dialog form{flex-wrap:wrap}dialog input{flex-basis:100% !important}dialog::backdrop{background:#10293880}
 nav{display:flex;gap:6px;margin:15px 0 10px}nav button{flex:1;padding:11px 0;border-radius:9px;background:#e1e9ee;font-weight:bold}nav button[aria-pressed=true]{background:#19374a;color:white}th:first-child{width:24%}th:nth-child(5){width:auto}th:nth-child(6){width:17%}th{font-size:12px}label{font-size:13px}#notice{color:#006357}small{display:block;font-size:11px;font-weight:400}form[hidden]{display:none}
+#jump{position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:10;background:#00786c;color:white;border-radius:30px;box-shadow:0 3px 10px #1234;padding:12px 17px;font-weight:bold}body{padding-bottom:100px}
 </style>
 <header><h1>給水ポンプ修理手帳</h1><span id="count"></span></header>
 <form id="add"><input required aria-label="受付番号" placeholder="受付番号" autocomplete="off"><button>＋ 追加</button></form>
+<div style="display:flex;align-items:center;gap:8px"><input type="search" id="find" aria-label="受付番号で検索" placeholder="受付番号で検索（下4桁など）" autocomplete="off" style="flex:1;min-width:0;padding:10px;border:1px solid #ccd8df;border-radius:9px;font-size:16px"><button id="clear" hidden style="padding:10px;color:#00786c">解除</button></div>
 <p id="notice" role="status"></p><nav><button id="active">進行中</button><button id="finished">完了リスト</button></nav><table><thead><tr><th>受付番号</th><th>部品<br>発注</th><th>入荷</th><th>アポ<br>取り</th><th>アポ<br>済み</th><th>訪問日</th><th>完了</th></tr></thead><tbody id="rows"></tbody></table>
 <p id="help"></p><p>受付番号をタップで修正・削除 ｜ このブラウザに保存</p>
 <p><button hidden id="install" style="color:#00786c;padding:10px">ホーム画面に追加</button></p><details style="margin:20px auto;text-align:center"><summary>データの引っ越し</summary>
 <p>案件ファイルは自分の端末に保管し、共有しないでください。</p>
 <button id="backup">案件を保存</button>　<button id="restore">案件を読み込む</button><input hidden type="file" id="pick" accept=".json,application/json">
 <p>同じ受付番号は上書きせずスキップします。</p></details><dialog id="box"><b>受付番号の修正</b><form id="change"><input required aria-label="受付番号の修正"><button>保存</button><button type="button" onclick="box.close()">戻る</button><button type="button" style="background:#ab4141" id="removeRow">削除</button></form></dialog>
+<button id="jump" hidden aria-label="受付番号の検索欄へ移動">↑ 検索</button>
 <script>
 const $=id=>document.getElementById(id),box=$('box'),key='pumpNoteJobs1'
 let jobs=JSON.parse(localStorage.getItem(key)||'[]'),current
@@ -30,6 +33,19 @@ window.addEventListener('beforeinstallprompt',e=>{
 window.addEventListener('appinstalled',()=>install.hidden=true)
 let finished=false
 const say=t=>$('notice').textContent=t
+function showJump(){$('jump').hidden=$('find').getBoundingClientRect().top>=0}
+window.addEventListener('scroll',showJump,{passive:true})
+window.addEventListener('pageshow',showJump)
+$('jump').onclick=()=>{
+ const field=$('find')
+ field.focus({preventScroll:true})
+ field.select()
+ window.scrollTo(0,0)
+ showJump()
+}
+const norm=s=>s.normalize('NFKC').trim().toLowerCase()
+$('find').oninput=()=>{say('');render()}
+$('clear').onclick=()=>{$('find').value='';render()}
 function switchList(v){finished=v;say('');render()}
 $('active').onclick=()=>switchList(false)
 $('finished').onclick=()=>switchList(true)
@@ -37,15 +53,19 @@ function save(next){try{localStorage.setItem(key,JSON.stringify(next))}catch{ale
 function flags(j){return [j.part!=='未発注',j.called??j.appt!=='未連絡',j.appt==='アポ済み',!!j.done]}
 function render(){
 $('count').textContent='完了 '+jobs.filter(j=>j.done).length+' / '+jobs.length+' 件'
-let n=jobs.filter(j=>j.done).length
-$('active').textContent='進行中 '+(jobs.length-n)
+const q=norm($('find').value)
+$('clear').hidden=!q
+const matches=jobs.map((j,i)=>({j,i})).filter(({j})=>norm(j.who).includes(q))
+let n=matches.filter(({j})=>j.done).length
+$('active').textContent='進行中 '+(matches.length-n)
 $('finished').textContent='完了リスト '+n
 $('active').setAttribute('aria-pressed',String(!finished))
 $('finished').setAttribute('aria-pressed',String(finished))
 $('add').hidden=finished
 $('help').textContent=finished?(n?'完了のチェックを外すと進行中に戻ります。':'完了した案件はありません。'):jobs.length===n&&n?'進行中の案件はありません。':jobs.length?'マスをタップでチェック・解除。訪問日はタップで選択。':'受付番号を追加するとチェック欄が表示されます。'
 let body=$('rows');body.replaceChildren()
-const visible=jobs.map((j,i)=>({j,i})).filter(({j})=>!!j.done===finished)
+const visible=matches.filter(({j})=>!!j.done===finished)
+if(q)$('help').textContent=visible.length?'検索結果 '+visible.length+'件':matches.length?'「'+(finished?'進行中':'完了リスト')+'」に一致する案件があります。':'一致する受付番号がありません。'
 if(!finished)visible.sort((a,b)=>(a.j.date||'~') < (b.j.date||'~') ? -1 : (a.j.date||'~') > (b.j.date||'~') ? 1 : a.i-b.i)
 visible.forEach(({j,i})=>{
 let tr=body.insertRow();if(j.done)tr.className='done'
@@ -72,7 +92,7 @@ if(save(next)&&k===4)say(x.checked?"完了リストに移動しました。":"�
 })}
 for(let id of ['add','change'])$(id).onsubmit=e=>{e.preventDefault();let input=e.target.elements[0],who=input.value.trim(),i=id==='add'?jobs.length:current
 if(!who||jobs.some((j,k)=>k!==i&&j.who===who))return alert(who?'登録済みの受付番号です':'受付番号を入力してください')
-let next=jobs.slice();next[i]={...(jobs[i]||{part:'未発注',appt:'未連絡'}),who};if(save(next)){input.value='';say('')}}
+let next=jobs.slice();next[i]={...(jobs[i]||{part:'未発注',appt:'未連絡'}),who};if(id==='add')$('find').value='';if(save(next)){input.value='';say('')}}
 $('removeRow').onclick=()=>{if(confirm(jobs[current].who+' を削除しますか？'))save(jobs.filter((_,i)=>i!==current))}
 render()
 $('backup').onclick=()=>{
@@ -97,3 +117,4 @@ $('pick').onchange=async e=>{
  }catch{alert('修理手帳で保存した案件ファイルを選んでください')}
 }
 </script></html>
+
